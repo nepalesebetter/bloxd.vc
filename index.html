@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>BloxdCord - Bloxd.io's Vc And Chatting Web</title>
+    <script src="https://cdn.jsdelivr.net/npm/gun/gun.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gun/sea.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    
+    <style>
+        :root {
+            --bg-dark: #1e1f22; --bg-med: #2b2d31; --bg-light: #313338;
+            --accent: #5865f2; --success: #23a559; --text: #dbdee1; --danger: #da373c;
+        }
+        body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #000; color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+
+        /* AUTH */
+        #auth-screen { position: fixed; inset: 0; background: var(--bg-dark); z-index: 10000; display: flex; align-items: center; justify-content: center; }
+        .login-card { background: var(--bg-med); padding: 40px; border-radius: 12px; width: 320px; text-align: center; }
+        input { width: 100%; padding: 10px; margin: 8px 0; border-radius: 5px; border: none; background: #1e1f22; color: white; box-sizing: border-box; }
+        .btn { width: 100%; padding: 10px; background: var(--accent); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; margin-top: 5px; }
+
+        /* LAYOUT */
+        #left-sidebar { width: 300px; background: var(--bg-med); display: flex; flex-direction: column; border-right: 1px solid #111; }
+        #right-sidebar { width: 220px; background: var(--bg-med); border-left: 1px solid #111; padding: 15px; }
+        #game-container { flex-grow: 1; background: #000; }
+        iframe { width: 100%; height: 100%; border: none; }
+
+        /* TABS */
+        .tab-bar { display: flex; background: var(--bg-dark); padding: 5px; gap: 5px; }
+        .tab-btn { flex: 1; padding: 8px; font-size: 11px; background: transparent; border: none; color: #888; cursor: pointer; }
+        .tab-btn.active { background: var(--bg-light); color: white; border-radius: 4px; }
+
+        /* CHAT */
+        #chat-container { flex-grow: 1; display: flex; flex-direction: column; background: #232428; margin: 10px; border-radius: 8px; overflow: hidden; border: 1px solid #111; }
+        #chat-header { padding: 8px; background: #1a1a1a; font-size: 11px; font-weight: bold; color: var(--accent); text-align: center; }
+        #messages { flex-grow: 1; padding: 10px; overflow-y: auto; font-size: 13px; }
+        .media-msg { max-width: 100%; border-radius: 5px; margin-top: 5px; }
+
+        .input-wrap { display: flex; align-items: center; padding: 10px; gap: 5px; background: #2b2d31; }
+        #msg-input { flex-grow: 1; background: #383a40; border: none; padding: 8px; color: white; border-radius: 4px; }
+
+        /* VC */
+        .vc-box { padding: 10px; display: flex; flex-direction: column; gap: 5px; }
+        .vc-status { font-size: 10px; text-align: center; color: var(--success); }
+
+        /* LISTS */
+        .list-area { display: none; padding: 10px; overflow-y: auto; flex-grow: 1; }
+        .list-area.active { display: block; }
+        .item-row { padding: 8px; cursor: pointer; border-radius: 4px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+        .item-row:hover { background: #3f4147; }
+
+        .avatar { width: 30px; height: 30px; border-radius: 50%; background: #444; background-size: cover; background-position: center; border: 2px solid transparent; }
+        .is-talking { border-color: var(--success) !important; box-shadow: 0 0 8px var(--success); }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="auth-screen">
+        <div class="login-card">
+            <h2 style="color:var(--accent); margin:0;">BloxdCord - Bloxd.io's Vc And Chatting Web</h2>
+            <input type="text" id="u-in" placeholder="Choose Username">
+            <input type="password" id="p-in" placeholder="Password">
+            <button class="btn" onclick="auth()">Login / Register</button>
+        </div>
+    </div>
+
+    <div id="left-sidebar">
+        <div class="tab-bar">
+            <button class="tab-btn active" onclick="showTab('global')">Global</button>
+            <button class="tab-btn" onclick="showTab('friends')">Friends</button>
+            <button class="tab-btn" onclick="showTab('groups')">Groups</button>
+        </div>
+
+        <div class="vc-box">
+            <button id="vc-btn" class="btn" onclick="toggleVC()">🔊 Join Voice (Current Room)</button>
+            <div id="vc-info" class="vc-status"></div>
+        </div>
+
+        <div id="chat-container">
+            <div id="chat-header">GLOBAL LOBBY</div>
+            <div id="messages"></div>
+            
+            <div id="friends-list" class="list-area">
+                <button class="btn" style="width:100%; font-size:11px;" onclick="addFriend()">+ Add Verified Friend</button>
+                <div id="friends-items"></div>
+            </div>
+            
+            <div id="groups-list" class="list-area">
+                <button class="btn" style="width:100%; font-size:11px;" onclick="joinGroup()">+ Join/Create Group</button>
+                <div id="groups-items"></div>
+            </div>
+
+            <div class="input-wrap">
+                <button onclick="document.getElementById('file-up').click()" style="background:none; border:none; cursor:pointer; font-size:20px; color:#aaa;">+</button>
+                <input type="file" id="file-up" class="hidden" onchange="uploadFile(this)">
+                <input type="text" id="msg-input" placeholder="Type message..." onkeypress="send(event)">
+            </div>
+        </div>
+
+        <div style="padding:10px; background:#232428; display:flex; align-items:center; gap:10px; border-top:1px solid #111;">
+            <div id="my-avatar" class="avatar" onclick="document.getElementById('logo-up').click()" style="cursor:pointer;"></div>
+            <input type="file" id="logo-up" class="hidden" onchange="uploadLogo(this)">
+            <b id="my-name" style="font-size:13px;">Guest</b>
+            <button style="margin-left:auto; font-size:10px; background:none; border:none; color:var(--danger);" onclick="logout()">Logout</button>
+        </div>
+    </div>
+
+    <div id="game-container">
+        <iframe src="https://bloxd.io"></iframe>
+    </div>
+
+    <div id="right-sidebar">
+        <div style="font-size: 11px; font-weight: bold; color: #888;">VERIFIED ONLINE — <span id="count">0</span></div>
+        <div id="member-list" style="margin-top:15px;"></div>
+    </div>
+
+    <audio id="remote-audio" autoplay></audio>
+
+    <script>
+        // Use v15 namespace to clear old ghost data
+        const gun = Gun({ peers: ['https://gun-manhattan.herokuapp.com/gun'] });
+        const user = gun.user().recall({localStorage: true});
+        const peer = new Peer();
+        
+        let myName = "", avatarB64 = "", currentRoom = "global", myStream = null, inVC = false, isTalking = false;
+        const renderedMessages = new Set();
+
+        // --- AUTH & VERIFICATION ---
+        function auth() {
+            const u = document.getElementById('u-in').value, p = document.getElementById('p-in').value;
+            if(u.length < 3) return alert("Username too short");
+            
+            user.auth(u, p, (ack) => {
+                if(ack.err) {
+                    user.create(u, p, (res) => {
+                        if(!res.err) {
+                            user.auth(u, p);
+                            // Register username in global verified index
+                            gun.get('bloxd_v15_index').get(u).put(true);
+                        }
+                    });
+                }
+            });
+        }
+
+        gun.on('auth', async () => {
+            document.getElementById('auth-screen').classList.add('hidden');
+            myName = await user.get('alias');
+            document.getElementById('my-name').innerText = myName;
+            
+            // Presence Heartbeat (STRICT)
+            setInterval(() => {
+                if(myName) gun.get('bloxd_v15_presence').get(myName).put({
+                    name: myName, last: Date.now(), inVC, isTalking, avatar: avatarB64
+                });
+            }, 4000);
+
+            user.get('avatar').on(img => { avatarB64 = img; document.getElementById('my-avatar').style.backgroundImage = `url(${img})`; });
+            
+            loadChat("global");
+            loadMembers();
+        });
+
+        if(user.is) document.getElementById('auth-screen').classList.add('hidden');
+        function logout() { user.leave(); localStorage.clear(); location.reload(); }
+
+        // --- SOCIAL TABS & FRIEND VERIFICATION ---
+        function showTab(t) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            event.target.classList.add('active');
+            document.getElementById('messages').style.display = (t==='global') ? 'block' : 'none';
+            document.getElementById('friends-list').className = (t==='friends') ? 'list-area active' : 'list-area';
+            document.getElementById('groups-list').className = (t==='groups') ? 'list-area active' : 'list-area';
+            if(t==='friends') refreshFriends();
+            if(t==='groups') refreshGroups();
+        }
+
+        function addFriend() {
+            const target = prompt("Enter exact username to add:");
+            if(!target || target === myName) return;
+
+            // Check if user exists in verified index
+            gun.get('bloxd_v15_index').get(target).once(exists => {
+                if(exists) {
+                    user.get('friends').get(target).put(true);
+                    alert("Friend added!");
+                    refreshFriends();
+                } else {
+                    alert("Error: User '" + target + "' does not exist!");
+                }
+            });
+        }
+
+        function refreshFriends() {
+            const div = document.getElementById('friends-items'); div.innerHTML = "";
+            user.get('friends').map().once((val, name) => {
+                if(!val) return;
+                const row = document.createElement('div'); row.className = 'item-row';
+                row.innerHTML = `👤 ${name}`;
+                row.onclick = () => {
+                    currentRoom = "dm_" + [myName, name].sort().join("_");
+                    document.getElementById('chat-header').innerText = "DM: " + name;
+                    document.getElementById('messages').style.display = 'block';
+                    document.getElementById('friends-list').classList.remove('active');
+                    loadChat(currentRoom);
+                };
+                div.appendChild(row);
+            });
+        }
+
+        function joinGroup() {
+            const g = prompt("Enter Group Secret Key:");
+            if(g) { user.get('groups').get(g).put(true); refreshGroups(); }
+        }
+
+        function refreshGroups() {
+            const div = document.getElementById('groups-items'); div.innerHTML = "";
+            user.get('groups').map().once((val, id) => {
+                if(!val) return;
+                const row = document.createElement('div'); row.className = 'item-row';
+                row.innerHTML = `🛡️ Group: ${id}`;
+                row.onclick = () => {
+                    currentRoom = "group_" + id;
+                    document.getElementById('chat-header').innerText = "GROUP: " + id;
+                    document.getElementById('messages').style.display = 'block';
+                    document.getElementById('groups-list').classList.remove('active');
+                    loadChat(currentRoom);
+                };
+                div.appendChild(row);
+            });
+        }
+
+        // --- CHAT & MEDIA ---
+        function send(e) {
+            if(e.key === 'Enter' && e.target.value) {
+                const id = Date.now() + Math.random().toString(36).substr(2,5);
+                gun.get('bloxd_v15_rooms').get(currentRoom).get(id).put({
+                    name: myName, text: e.target.value, type: 'text'
+                });
+                e.target.value = "";
+            }
+        }
+
+        function uploadFile(input) {
+            const file = input.files[0]; if(!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const id = Date.now() + Math.random().toString(36).substr(2,5);
+                let type = file.type.startsWith('image') ? 'img' : (file.type.startsWith('video') ? 'vid' : 'file');
+                gun.get('bloxd_v15_rooms').get(currentRoom).get(id).put({
+                    name: myName, text: file.name, data: e.target.result, type: type
+                });
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function loadChat(room) {
+            const box = document.getElementById('messages'); box.innerHTML = "";
+            renderedMessages.clear();
+            gun.get('bloxd_v15_rooms').get(room).map().once((data, id) => {
+                if(!data || renderedMessages.has(id)) return;
+                renderedMessages.add(id);
+                const div = document.createElement('div'); div.style.marginBottom = "10px";
+                let html = `<b>${data.name}:</b> `;
+                if(data.type === 'text') html += `<span>${data.text}</span>`;
+                else if(data.type === 'img') html += `<br><img src="${data.data}" class="media-msg">`;
+                else if(data.type === 'vid') html += `<br><video controls src="${data.data}" class="media-msg"></video>`;
+                else html += `<br><a href="${data.data}" download="${data.text}" style="color:var(--accent)">📁 ${data.text}</a>`;
+                div.innerHTML = html;
+                box.appendChild(div);
+                box.scrollTop = box.scrollHeight;
+            });
+        }
+
+        // --- VC (ROOM BASED) ---
+        async function toggleVC() {
+            if(!inVC) {
+                try {
+                    myStream = await navigator.mediaDevices.getUserMedia({audio:true});
+                    inVC = true;
+                    document.getElementById('vc-btn').innerText = "🔇 Disconnect VC";
+                    document.getElementById('vc-info').innerText = "Connected to " + currentRoom;
+                    
+                    // Voice Activity Detection
+                    const actx = new AudioContext();
+                    const src = actx.createMediaStreamSource(myStream);
+                    const ans = actx.createAnalyser(); ans.fftSize = 256; src.connect(ans);
+                    const dat = new Uint8Array(ans.frequencyBinCount);
+                    const loop = () => { if(!inVC) return; ans.getByteFrequencyData(dat); let v=0; for(let i=0; i<dat.length; i++) v+=dat[i]; isTalking = (v/dat.length)>20; requestAnimationFrame(loop); };
+                    loop();
+
+                    // Connect to peers in the SAME ROOM
+                    const vcNode = gun.get('bloxd_v15_vc').get(currentRoom);
+                    vcNode.get(peer.id).put(true);
+                    vcNode.map().on((active, id) => {
+                        if(active && id !== peer.id) {
+                            const call = peer.call(id, myStream);
+                            call.on('stream', s => document.getElementById('remote-audio').srcObject = s);
+                        }
+                    });
+                } catch(e) { alert("Mic required"); }
+            } else {
+                if(myStream) myStream.getTracks().forEach(t => t.stop());
+                inVC = false; isTalking = false;
+                gun.get('bloxd_v15_vc').get(currentRoom).get(peer.id).put(null);
+                document.getElementById('remote-audio').srcObject = null;
+                document.getElementById('vc-btn').innerText = "🔊 Join Voice (Current Room)";
+                document.getElementById('vc-info').innerText = "";
+            }
+        }
+
+        peer.on('call', c => { c.answer(myStream || null); c.on('stream', s => document.getElementById('remote-audio').srcObject = s); });
+
+        // --- MEMBER LIST & AVATAR ---
+        function loadMembers() {
+            const list = document.getElementById('member-list');
+            gun.get('bloxd_v15_presence').map().on((data, id) => {
+                if(!data) return;
+                // Strict 10s Heartbeat Timeout
+                if(Date.now() - data.last > 10000) { document.getElementById('m-'+id)?.remove(); return; }
+                let el = document.getElementById('m-'+id);
+                if(!el) { el = document.createElement('div'); el.id = 'm-'+id; el.style.display="flex"; el.style.alignItems="center"; el.style.gap="10px"; el.style.marginBottom="10px"; list.appendChild(el); }
+                el.innerHTML = `<div class="avatar ${data.isTalking?'is-talking':''}" style="background-image:url(${data.avatar})"></div>
+                                <span style="font-size:13px;">${data.name}</span>
+                                <span style="margin-left:auto; font-size:10px;">${data.inVC?'🔊':''}</span>`;
+                document.getElementById('count').innerText = list.children.length;
+            });
+        }
+
+        function uploadLogo(input) {
+            const r = new FileReader();
+            r.onload = (e) => {
+                const img = new Image(); img.src = e.target.result;
+                img.onload = () => {
+                    const c = document.createElement('canvas'); c.width=64; c.height=64;
+                    c.getContext('2d').drawImage(img,0,0,64,64);
+                    user.get('avatar').put(c.toDataURL('image/jpeg', 0.5));
+                };
+            }; r.readAsDataURL(input.files[0]);
+        }
+    </script>
+</body>
+</html>
